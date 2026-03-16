@@ -1,20 +1,23 @@
+import os
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify
-import mysql.connector
 
 app = Flask(__name__)
-# Required to keep user login sessions secure
 app.secret_key = "city_library_super_secret_key" 
 
+# --- SUPABASE CONNECTION ---
+# Paste your Supabase URI below. Make sure to replace [YOUR-PASSWORD] with your actual password!
+DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:DjWDr2p9owrZMfrn@db.cnqyyqtcguuxtnvcvxef.supabase.co:5432/postgres")
+
 def get_db_connection():
-    return mysql.connector.connect(
-        host="localhost", user="root", password="", database="library_db"
-    )
+    return psycopg2.connect(DB_URL)
 
 # --- 1. MAIN DASHBOARD ---
 @app.route('/')
 def home():
     db = get_db_connection()
-    cursor = db.cursor(dictionary=True) 
+    cursor = db.cursor(cursor_factory=RealDictCursor) 
     
     category_filter = request.args.get('category')
     sort_order = request.args.get('sort', 'ASC')
@@ -28,7 +31,7 @@ def home():
         params.append(category_filter)
         
     if search_query:
-        query += " AND (title LIKE %s OR author_name LIKE %s)"
+        query += " AND (title ILIKE %s OR author_name ILIKE %s)" # ILIKE makes search case-insensitive in Postgres
         search_pattern = f"%{search_query}%"
         params.extend([search_pattern, search_pattern])
         
@@ -68,14 +71,15 @@ def login():
     if request.method == 'POST':
         name = request.form['name']
         db = get_db_connection()
-        cursor = db.cursor(dictionary=True)
+        cursor = db.cursor(cursor_factory=RealDictCursor)
         cursor.execute("SELECT * FROM Members WHERE name = %s", (name,))
         member = cursor.fetchone()
         
         if not member:
-            cursor.execute("INSERT INTO Members (name, join_date) VALUES (%s, CURDATE())", (name,))
+            cursor.execute("INSERT INTO Members (name, join_date) VALUES (%s, CURRENT_DATE) RETURNING member_id", (name,))
+            new_member = cursor.fetchone()
             db.commit()
-            session['member_id'] = cursor.lastrowid
+            session['member_id'] = new_member['member_id']
             session['member_name'] = name
         else:
             session['member_id'] = member['member_id']
@@ -100,7 +104,7 @@ def logout():
     session.clear()
     return render_template('logout.html')
 
-# --- 3. BACKGROUND API ROUTES (JSON) ---
+# --- 3. BACKGROUND API ROUTES ---
 @app.route('/issue/<book_id>', methods=['POST'])
 def issue_book(book_id):
     if 'member_id' not in session:
@@ -117,11 +121,12 @@ def issue_book(book_id):
         if cursor.fetchone():
             return jsonify({"status": "error", "message": "You are already reading this book! Return it first."})
             
-        cursor.execute("INSERT INTO Issue (book_id, member_id, issue_date) VALUES (%s, %s, CURDATE())", (book_id, session['member_id']))
+        cursor.execute("INSERT INTO Issue (book_id, member_id, issue_date) VALUES (%s, %s, CURRENT_DATE)", (book_id, session['member_id']))
         db.commit()
         return jsonify({"status": "success", "message": "Book issued successfully! Happy reading."})
         
     except Exception as e:
+        db.rollback()
         return jsonify({"status": "error", "message": f"Database error: {e}"})
     finally:
         cursor.close()
@@ -164,10 +169,11 @@ def return_book(issue_id):
         
         if result:
             book_id = result[0]
-            cursor.execute("UPDATE Issue SET return_date = CURDATE() WHERE issue_id = %s", (issue_id,))
+            cursor.execute("UPDATE Issue SET return_date = CURRENT_DATE WHERE issue_id = %s", (issue_id,))
             cursor.execute("UPDATE Books SET copies = copies + 1 WHERE book_id = %s", (book_id,))
             db.commit()
     except Exception as e:
+        db.rollback()
         return f"Database error: {e}"
     finally:
         cursor.close()
@@ -179,7 +185,7 @@ def return_book(issue_id):
 def favorites():
     if 'member_id' not in session: return redirect(url_for('login'))
     db = get_db_connection()
-    cursor = db.cursor(dictionary=True)
+    cursor = db.cursor(cursor_factory=RealDictCursor)
     cursor.execute("""
         SELECT b.*, a.name AS author_name 
         FROM Favorites f 
@@ -196,7 +202,7 @@ def favorites():
 def issued():
     if 'member_id' not in session: return redirect(url_for('login'))
     db = get_db_connection()
-    cursor = db.cursor(dictionary=True)
+    cursor = db.cursor(cursor_factory=RealDictCursor)
     cursor.execute("""
         SELECT i.issue_id, b.book_id, b.title, b.image_url, a.name AS author_name, i.issue_date 
         FROM Issue i 
@@ -213,7 +219,7 @@ def issued():
 def admin_dashboard():
     if 'admin_logged_in' not in session: return redirect(url_for('admin_login'))
     db = get_db_connection()
-    cursor = db.cursor(dictionary=True)
+    cursor = db.cursor(cursor_factory=RealDictCursor)
     cursor.execute("""
         SELECT m.name AS member_name, b.title AS book_title, i.issue_date
         FROM Members m
@@ -240,6 +246,7 @@ def add_book():
         """, (request.form['isbn'], request.form['title'], request.form['year'], request.form['publisher'], request.form['copies']))
         db.commit()
     except Exception as e:
+        db.rollback()
         return f"Error adding book: {e}"
     finally:
         cursor.close()
@@ -261,6 +268,7 @@ def delete_book():
         cursor.execute("DELETE FROM Books WHERE book_id = %s", (book_id,))
         db.commit()
     except Exception as e:
+        db.rollback()
         return f"Error deleting book: {e}"
     finally:
         cursor.close()
@@ -268,5 +276,4 @@ def delete_book():
     return redirect(url_for('admin_dashboard'))
 
 if __name__ == '__main__':
-    print("Starting the Ultimate BookBase Server...")
     app.run(debug=True)
