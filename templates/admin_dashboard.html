@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin Dashboard</title>
+    <style>
+        body { margin: 0; font-family: 'Segoe UI', sans-serif; background: #f3f4f6; padding: 40px; color: #1f2937; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px; }
+        .btn { padding: 10px 20px; background: #ef4444; color: white; text-decoration: none; border-radius: 8px; font-weight: bold; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
+        .card { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        h3 { margin-top: 0; color: #2563eb; border-bottom: 2px solid #eff6ff; padding-bottom: 10px; }
+        input, select { width: 100%; padding: 10px; margin-bottom: 15px; border: 1px solid #ddd; border-radius: 5px; box-sizing: border-box; }
+        button { background: #2563eb; color: white; border: none; padding: 10px 15px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; font-size: 0.9rem; }
+        th { background: #f9fafb; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h2>⚙️ Librarian Control Panel</h2>
+        <a href="/logout" class="btn">Logout Admin</a>
+    </div>
+
+    <div class="grid">
+        <div class="card">
+            <h3>Add New Book</h3>
+            <form method="POST" action="/admin/add_book">
+                <input type="text" name="isbn" placeholder="Unique ISBN (e.g., 9780140449136)" required>
+                <input type="text" name="title" placeholder="Book Title" required>
+                <input type="number" name="year" placeholder="Year of Publication" required>
+                <input type="text" name="publisher" placeholder="Publisher Name" required>
+                <input type="number" name="copies" placeholder="Total Copies" value="5" required>
+                <button type="submit">Add Book to Library</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3>Remove Book</h3>
+            <p style="font-size: 0.85rem; color: #6b7280;">Note: You cannot delete a book if a member is currently reading it.</p>
+            <form method="POST" action="/admin/delete_book">
+                <select name="book_id" required>
+                    <option value="" disabled selected>Select a book to delete...</option>
+                    {% for book in all_books %}
+                        <option value="{{ book.book_id }}">{{ book.title }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" style="background: #ef4444;">Delete Book Permanently</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="card" style="margin-top: 30px;">
+        <h3>Member Activity Log</h3>
+        <table>
+            <tr>
+                <th>Member Name</th>
+                <th>Currently Reading</th>
+                <th>Issue Date</th>
+            </tr>
+            {% for member in member_data %}
+            <tr>
+                <td><strong>{{ member.member_name }}</strong></td>
+                <td>
+                    {% if member.book_title %}
+                        {{ member.book_title }}
+                    {% else %}
+                        <span style="color: #9ca3af;">No books issued</span>
+                    {% endif %}
+                </td>
+                <td>{{ member.issue_date or '-' }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+
+</body>
+</html>
